@@ -69,18 +69,30 @@
 
 <script>
 /* ---------- Data (localStorage, jinak jen v paměti) ---------- */
-const KEY = 'pickup-prototyp-v1';
+const KEY = 'pickup-prototyp-v2';
+/* Místa příjezdu a odhadovaná délka PickUpu v minutách (cesta + doprovod na ubytování) */
+const MISTA = [
+  // cesta = jak dlouho před příjezdem musí dobrovolník vyrazit, delka = od příjezdu po předání na ubytování
+  { nazev:'Letiště Václava Havla Praha',          cesta:90, delka:150, vaha:0.35 },
+  { nazev:'Praha hlavní nádraží',                 cesta:90, delka:120, vaha:0.15 },
+  { nazev:'Hradec Králové hlavní nádraží',        cesta:15, delka:45,  vaha:0.25 },
+  { nazev:'Hradec Králové autobusový terminál',   cesta:15, delka:45,  vaha:0.15 },
+  { nazev:'Před kolejí (přijíždí autem)',         cesta:5,  delka:20,  vaha:0.10 },
+];
+const misto = m => MISTA.find(x => x.nazev === m) || { cesta:15, delka:60 };
+const zacatek = p => Math.max(minuty(p.cas) - misto(p.misto).cesta, 0);
+const konec = p => Math.min(minuty(p.cas) + misto(p.misto).delka, 23*60 + 59);
 let db;
 function seed() {
   const d = '2027-02-10';
   return {
     uzaverka: false, planStav: 'otevrene', vygenerovano: null,
     studenti: [
-      { id:1, jmeno:'Anna Kowalska', email:'anna@example.com', datum:d, cas:'14:30', misto:'Hlavní nádraží', ubytovani:'Kolej Palachova', stav:'aktivni' },
-      { id:2, jmeno:'Lucas Martin', email:'lucas@example.com', datum:d, cas:'14:30', misto:'Hlavní nádraží', ubytovani:'Kolej Palachova', stav:'aktivni' },
-      { id:3, jmeno:'Sofia Rossi', email:'sofia@example.com', datum:d, cas:'18:15', misto:'Autobusové nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
-      { id:4, jmeno:'Jan de Vries', email:'jan@example.com', datum:d, cas:'22:00', misto:'Hlavní nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
-      { id:5, jmeno:'Elena García', email:'elena@example.com', datum:d, cas:'22:00', misto:'Hlavní nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
+      { id:1, jmeno:'Anna Kowalska', email:'anna@example.com', datum:d, cas:'14:30', misto:'Hradec Králové hlavní nádraží', ubytovani:'Kolej Palachova', stav:'aktivni' },
+      { id:2, jmeno:'Lucas Martin', email:'lucas@example.com', datum:d, cas:'14:30', misto:'Hradec Králové hlavní nádraží', ubytovani:'Kolej Palachova', stav:'aktivni' },
+      { id:3, jmeno:'Sofia Rossi', email:'sofia@example.com', datum:d, cas:'18:15', misto:'Letiště Václava Havla Praha', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
+      { id:4, jmeno:'Jan de Vries', email:'jan@example.com', datum:d, cas:'22:00', misto:'Hradec Králové hlavní nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
+      { id:5, jmeno:'Elena García', email:'elena@example.com', datum:d, cas:'22:00', misto:'Hradec Králové hlavní nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
     ],
     dobrovolnici: [
       { id:1, jmeno:'Petra Nováková', pocet:5 },
@@ -94,13 +106,14 @@ function seed() {
       { id:2, dobrovolnikId:2, datum:d, od:'20:00', do:'23:59', max:4 },
       { id:3, dobrovolnikId:3, datum:d, od:'17:00', do:'23:00', max:2 },
       { id:4, dobrovolnikId:4, datum:d, od:'13:00', do:'19:00', max:2 },
-      { id:5, dobrovolnikId:5, datum:d, od:'17:30', do:'20:00', max:2 },
+      { id:5, dobrovolnikId:5, datum:d, od:'16:30', do:'21:30', max:2 },
     ],
     pickupy: [], notifikace: [], dalsiId: 100
   };
 }
 /* ---------- Generátor náhodných dat ---------- */
 const pick = a => a[Math.floor(Math.random() * a.length)];
+function vazenyVyber() { let r = Math.random(); for (const m of MISTA) { if ((r -= m.vaha) < 0) return m.nazev; } return MISTA[0].nazev; }
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 function nahodnaData(nStud, nDobr) {
@@ -112,7 +125,7 @@ function nahodnaData(nStud, nDobr) {
   const ubytovani = ['Kolej Palachova', 'Kolej Na Kotli', 'Soukromý pronájem'];
   // příjezdy se shlukují na časy vlaků a autobusů, aby vznikaly skupiny
   const spoje = [];
-  for (let i = 0; i < Math.max(18, Math.round(nStud / 2.5)); i++) spoje.push({ cas: hhmm(rnd(6*4, 23*4+3) * 15), misto: Math.random() < 0.7 ? 'Hlavní nádraží' : 'Autobusové nádraží' });
+  for (let i = 0; i < Math.max(18, Math.round(nStud / 2.5)); i++) spoje.push({ cas: hhmm(rnd(6*4, 23*4+3) * 15), misto: vazenyVyber() });
   const n = { ...seed(), studenti: [], dobrovolnici: [], dostupnost: [], dalsiId: 1000 };
   for (let i = 1; i <= nStud; i++) {
     const s = pick(spoje);
@@ -124,7 +137,7 @@ function nahodnaData(nStud, nDobr) {
     n.dobrovolnici.push({ id: i, jmeno: `${pick(dJmena)} ${pick(dPrijmeni)}`, pocet: Math.random() < 0.4 ? rnd(0, 2) : rnd(3, 9) });
     for (const den of dny) {
       if (Math.random() < 0.25) continue;               // ten den nemůže
-      const od = rnd(6, 18) * 60, delka = rnd(4, 8) * 60;
+      const od = rnd(6, 16) * 60, delka = rnd(5, 10) * 60;
       n.dostupnost.push({ id: ++n.dalsiId, dobrovolnikId: i, datum: den, od: hhmm(od), do: hhmm(Math.min(od + delka, 23*60 + 59)), max: rnd(2, 5) });
     }
   }
@@ -163,18 +176,18 @@ function urcitObsazeni(cas, pocetStudentu) {
 /* ---------- Generování plánu ---------- */
 function oknoPro(v, p) {
   return db.dostupnost.find(o => o.dobrovolnikId === v.id && o.datum === p.datum &&
-    minuty(o.od) <= minuty(p.cas) && minuty(p.cas) <= minuty(o.do));
+    minuty(o.od) <= zacatek(p) && konec(p) <= minuty(o.do));
 }
 function obsazenoVOkne(okno, kromePickupu) {
   return db.pickupy.filter(p => p.id !== kromePickupu && p.dobrovolnici.includes(okno.dobrovolnikId) &&
     !['zrusen','nezajisten'].includes(p.stav) && p.datum === okno.datum &&
-    minuty(okno.od) <= minuty(p.cas) && minuty(p.cas) <= minuty(okno.do))
+    minuty(okno.od) <= zacatek(p) && konec(p) <= minuty(okno.do))
     .reduce((s,p) => s + p.studenti.length, 0);
 }
 function muzeJet(v, p) {
   const o = oknoPro(v, p); if (!o) return false;
   if (obsazenoVOkne(o, p.id) + p.studenti.length > o.max) return false;
-  const kolize = db.pickupy.some(q => q.id !== p.id && q.dobrovolnici.includes(v.id) && q.datum === p.datum && q.cas === p.cas && !['zrusen','nezajisten'].includes(q.stav));
+  const kolize = db.pickupy.some(q => q.id !== p.id && q.dobrovolnici.includes(v.id) && q.datum === p.datum && zacatek(q) < konec(p) && zacatek(p) < konec(q) && !['zrusen','nezajisten'].includes(q.stav));
   return !kolize;
 }
 function kontrolaPravidel(p) {
@@ -265,7 +278,7 @@ function viewStudent() {
   <form id="reg">
     <div class="row"><div><label>Full name *</label><input name="jmeno"></div><div><label>E-mail *</label><input name="email" type="email"></div></div>
     <div class="row"><div><label>Arrival date *</label><input name="datum" type="date" value="2027-02-10"></div><div><label>Arrival time *</label><input name="cas" type="time"></div></div>
-    <div class="row"><div><label>Arrival place *</label><select name="misto"><option value="">–</option><option>Hlavní nádraží</option><option>Autobusové nádraží</option></select></div>
+    <div class="row"><div><label>Arrival place *</label><select name="misto"><option value="">–</option>${MISTA.map(m => `<option>${m.nazev}</option>`).join('')}</select></div>
     <div><label>Accommodation *</label><input name="ubytovani"></div></div>
     <button class="btn" type="submit">Send registration</button>
   </form>
@@ -314,7 +327,7 @@ function viewKoordinator() {
   ${db.pickupy.length ? `<h3>Návrh plánu</h3><table><tr><th>Kdy a kde</th><th>Studenti</th><th>DMN</th><th>Dobrovolníci</th><th>Stav</th></tr>
   ${db.pickupy.map(p => {
     const chyby = p.stav === 'nepriazen' || p.stav === 'navrh' ? kontrolaPravidel(p) : [];
-    return `<tr><td>${p.datum} ${p.cas}<br>${esc(p.misto)}</td>
+    return `<tr><td>${p.datum} příjezd ${p.cas}<br>${esc(p.misto)}<br><span class="muted">dobrovolník ${hhmm(zacatek(p))}–${hhmm(konec(p))}</span></td>
     <td>${p.studenti.map(id => esc(stud(id).jmeno)).join('<br>')}</td>
     <td>pravidlo ${p.pravidlo}<br>${p.potreba} dobr.${p.zkusenyPovinny?', zkušený':''}</td>
     <td>${p.dobrovolnici.map(id => `${esc(dobr(id).jmeno)} <span class="muted">(${zkuseny(dobr(id))?'zk.':'nov.'})</span>`).join('<br>') || '–'}
