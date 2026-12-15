@@ -57,6 +57,13 @@
     <p class="muted">Prototyp e-maily neposílá, jen je zapisuje sem.</p>
     <div class="log" id="log"></div>
     <button class="btn sec small" id="reset">Obnovit testovací data</button>
+    <h3>Náhodná data</h3>
+    <p class="muted">Vygeneruje studenty a dobrovolníky s náhodnými příjezdy a dostupností (3 dny příjezdů).</p>
+    <div class="row">
+      <div><label for="genStud">Studentů</label><input id="genStud" type="number" min="1" max="500" value="100"></div>
+      <div><label for="genDobr">Dobrovolníků</label><input id="genDobr" type="number" min="1" max="100" value="20"></div>
+    </div>
+    <button class="btn small" id="generujData">Vygenerovat data</button>
   </aside>
 </main>
 
@@ -92,6 +99,38 @@ function seed() {
     pickupy: [], notifikace: [], dalsiId: 100
   };
 }
+/* ---------- Generátor náhodných dat ---------- */
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+function nahodnaData(nStud, nDobr) {
+  const jmena = ['Anna','Lucas','Sofia','Jan','Elena','Mateo','Chloé','Luca','Emma','Noah','Mia','Leon','Ines','Hugo','Julia','Marco','Zeynep','Mehmet','Laura','Pablo','Nina','Oskar','Lea','Tiago','Alice','Ivan','Maja','Felix','Clara','Diego'];
+  const prijmeni = ['Kowalska','Martin','Rossi','de Vries','García','Müller','Dubois','Bianchi','Novak','Silva','Yilmaz','Jensen','Fischer','López','Nowak','Horvat','Moreau','Costa','Schmidt','Andersen'];
+  const dJmena = ['Petra','Tomáš','Klára','Marek','Eva','Jakub','Tereza','Ondřej','Lucie','Filip','Barbora','David','Kateřina','Lukáš','Veronika','Martin','Adéla','Vojtěch','Michaela','Daniel'];
+  const dPrijmeni = ['Nováková','Dvořák','Svobodová','Černý','Procházková','Kučera','Veselá','Horák','Němcová','Marek','Pokorná','Král','Růžičková','Beneš','Fialová'];
+  const dny = ['2027-02-08', '2027-02-09', '2027-02-10'];
+  const ubytovani = ['Kolej Palachova', 'Kolej Na Kotli', 'Soukromý pronájem'];
+  // příjezdy se shlukují na časy vlaků a autobusů, aby vznikaly skupiny
+  const spoje = [];
+  for (let i = 0; i < Math.max(18, Math.round(nStud / 2.5)); i++) spoje.push({ cas: hhmm(rnd(6*4, 23*4+3) * 15), misto: Math.random() < 0.7 ? 'Hlavní nádraží' : 'Autobusové nádraží' });
+  const n = { ...seed(), studenti: [], dobrovolnici: [], dostupnost: [], dalsiId: 1000 };
+  for (let i = 1; i <= nStud; i++) {
+    const s = pick(spoje);
+    const j = pick(jmena), p = pick(prijmeni);
+    n.studenti.push({ id: i, jmeno: `${j} ${p}`, email: `${j}.${p}.${i}`.toLowerCase().replace(/[^a-z0-9.]/g, '') + '@example.com',
+      datum: pick(dny), cas: s.cas, misto: s.misto, ubytovani: pick(ubytovani), stav: 'aktivni' });
+  }
+  for (let i = 1; i <= nDobr; i++) {
+    n.dobrovolnici.push({ id: i, jmeno: `${pick(dJmena)} ${pick(dPrijmeni)}`, pocet: Math.random() < 0.4 ? rnd(0, 2) : rnd(3, 9) });
+    for (const den of dny) {
+      if (Math.random() < 0.25) continue;               // ten den nemůže
+      const od = rnd(6, 18) * 60, delka = rnd(4, 8) * 60;
+      n.dostupnost.push({ id: ++n.dalsiId, dobrovolnikId: i, datum: den, od: hhmm(od), do: hhmm(Math.min(od + delka, 23*60 + 59)), max: rnd(2, 5) });
+    }
+  }
+  return n;
+}
+
 function load() {
   try { const s = localStorage.getItem(KEY); db = s ? JSON.parse(s) : seed(); } catch(e) { db = seed(); }
 }
@@ -195,7 +234,14 @@ let zprava = null;
 let vybranyDobr = 3;
 function setRole(r) { role = r; zprava = null; render(); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => setRole(b.dataset.role));
-document.getElementById('reset').onclick = () => { db = seed(); save(); zprava = {t:'ok', m:'Testovací data obnovena.'}; render(); };
+document.getElementById('reset').onclick = () => { db = seed(); vybranyDobr = 3; save(); zprava = {t:'ok', m:'Testovací data obnovena.'}; render(); };
+document.getElementById('generujData').onclick = () => {
+  const ns = Math.max(1, Math.min(500, +document.getElementById('genStud').value || 100));
+  const nd = Math.max(1, Math.min(100, +document.getElementById('genDobr').value || 20));
+  db = nahodnaData(ns, nd); vybranyDobr = 1; save();
+  zprava = {t:'ok', m:`Vygenerováno ${ns} studentů a ${nd} dobrovolníků. Koordinátor teď může spustit uzávěrku a generování plánu.`};
+  role = 'koordinator'; render();
+};
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function msgHtml() { return zprava ? `<div class="msg ${zprava.t}">${esc(zprava.m)}</div>` : ''; }
@@ -380,7 +426,10 @@ function bind() {
   });
 
   // koordinátor
-  q('#generovat') && (q('#generovat').onclick = () => { vygenerujPlan(); zprava = {t:'ok', m:'Plán vygenerován.'}; render(); });
+  q('#generovat') && (q('#generovat').onclick = () => {
+    const t0 = performance.now(); vygenerujPlan(); const ms = Math.round(performance.now() - t0);
+    const nepr = db.pickupy.filter(p => p.stav === 'nepriazen').length;
+    zprava = {t: nepr ? 'warn' : 'ok', m:`Plán vygenerován za ${ms} ms: ${db.pickupy.length} PickUpů, nepřiřazených ${nepr}.`}; render(); });
   q('#schvalit') && (q('#schvalit').onclick = () => {
     db.planStav = 'schvalene';
     for (const p of db.pickupy.filter(p => p.stav === 'navrh')) {

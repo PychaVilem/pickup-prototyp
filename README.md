@@ -30,3 +30,4 @@ Semestrální projekt předmětu OMO1, UHK – úkol Ú6. Vychází z TO-BE mode
 - Časovače (urgence po 24 h) nejsou implementované.
 
 Tlačítko „Obnovit testovací data“ vrátí ukázková data (5 studentů, 5 dobrovolníků).
+Tlačítko „Vygenerovat data“ vytvoří náhodné studenty a dobrovolníky (výchozí 100 a 20) pro test na větším objemu.
