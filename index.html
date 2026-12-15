@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PickUp – prototyp ESN Hradec Králové</title>
+<style>
+  :root { --b:#1a56c4; --bg:#f5f6f8; --line:#d0d4da; --warn:#b54708; --err:#b42318; --ok:#067647; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:#1f2328; font-size:15px; }
+  header { background:var(--b); color:#fff; padding:12px 16px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+  header h1 { font-size:18px; margin:0; }
+  nav button { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.5); padding:6px 12px; border-radius:6px; cursor:pointer; margin-left:4px; }
+  nav button.active { background:#fff; color:var(--b); }
+  main { max-width:1100px; margin:0 auto; padding:16px; display:grid; grid-template-columns: 1fr 300px; gap:16px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  section, aside { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  h3 { font-size:15px; margin:16px 0 8px; }
+  label { display:block; margin:8px 0 2px; font-weight:600; font-size:14px; }
+  input, select { width:100%; padding:7px; border:1px solid var(--line); border-radius:6px; font-size:15px; }
+  button.btn { background:var(--b); color:#fff; border:0; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:14px; margin-top:10px; }
+  button.btn.sec { background:#fff; color:var(--b); border:1px solid var(--b); }
+  button.btn.small { padding:4px 9px; margin:2px 4px 2px 0; font-size:13px; }
+  button.btn:disabled { opacity:.4; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 4px; text-align:left; vertical-align:top; }
+  th { background:#eef1f5; }
+  .msg { padding:8px 10px; border-radius:6px; margin:8px 0; font-size:14px; }
+  .msg.err { background:#fdecea; color:var(--err); }
+  .msg.ok { background:#e7f6ee; color:var(--ok); }
+  .msg.warn { background:#fff4e5; color:var(--warn); }
+  .tag { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px; background:#eef1f5; }
+  .tag.nepr { background:#fdecea; color:var(--err); }
+  .tag.ok { background:#e7f6ee; color:var(--ok); }
+  .log { font-size:13px; max-height:520px; overflow:auto; }
+  .log div { border-bottom:1px solid var(--line); padding:6px 0; }
+  .log b { color:var(--b); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:120px; }
+  .muted { color:#667085; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PickUp · ESN Hradec Králové <span class="muted" style="color:#dbe5fb">(prototyp)</span></h1>
+  <nav>
+    <button data-role="student">Student</button>
+    <button data-role="dobrovolnik">Dobrovolník</button>
+    <button data-role="koordinator">Koordinátor</button>
+  </nav>
+</header>
+<main>
+  <section id="view"></section>
+  <aside>
+    <h2>Odeslané notifikace</h2>
+    <p class="muted">Prototyp e-maily neposílá, jen je zapisuje sem.</p>
+    <div class="log" id="log"></div>
+    <button class="btn sec small" id="reset">Obnovit testovací data</button>
+  </aside>
+</main>
+
+<script>
+/* ---------- Data (localStorage, jinak jen v paměti) ---------- */
+const KEY = 'pickup-prototyp-v1';
+let db;
+function seed() {
+  const d = '2027-02-10';
+  return {
+    uzaverka: false, planStav: 'otevrene', vygenerovano: null,
+    studenti: [
+      { id:1, jmeno:'Anna Kowalska', email:'anna@example.com', datum:d, cas:'14:30', misto:'Hlavní nádraží', ubytovani:'Kolej Palachova', stav:'aktivni' },
+      { id:2, jmeno:'Lucas Martin', email:'lucas@example.com', datum:d, cas:'14:30', misto:'Hlavní nádraží', ubytovani:'Kolej Palachova', stav:'aktivni' },
+      { id:3, jmeno:'Sofia Rossi', email:'sofia@example.com', datum:d, cas:'18:15', misto:'Autobusové nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
+      { id:4, jmeno:'Jan de Vries', email:'jan@example.com', datum:d, cas:'22:00', misto:'Hlavní nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
+      { id:5, jmeno:'Elena García', email:'elena@example.com', datum:d, cas:'22:00', misto:'Hlavní nádraží', ubytovani:'Kolej Na Kotli', stav:'aktivni' },
+    ],
+    dobrovolnici: [
+      { id:1, jmeno:'Petra Nováková', pocet:5 },
+      { id:2, jmeno:'Tomáš Dvořák', pocet:4 },
+      { id:3, jmeno:'Klára Svobodová', pocet:0 },
+      { id:4, jmeno:'Marek Černý', pocet:1 },
+      { id:5, jmeno:'Eva Procházková', pocet:3 },
+    ],
+    dostupnost: [
+      { id:1, dobrovolnikId:1, datum:d, od:'13:00', do:'17:00', max:3 },
+      { id:2, dobrovolnikId:2, datum:d, od:'20:00', do:'23:59', max:4 },
+      { id:3, dobrovolnikId:3, datum:d, od:'17:00', do:'23:00', max:2 },
+      { id:4, dobrovolnikId:4, datum:d, od:'13:00', do:'19:00', max:2 },
+      { id:5, dobrovolnikId:5, datum:d, od:'17:30', do:'20:00', max:2 },
+    ],
+    pickupy: [], notifikace: [], dalsiId: 100
+  };
+}
+function load() {
+  try { const s = localStorage.getItem(KEY); db = s ? JSON.parse(s) : seed(); } catch(e) { db = seed(); }
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch(e) {} }
+function nid() { return ++db.dalsiId; }
+const PRAH_ZKUSENY = 3;
+const zkuseny = v => v.pocet >= PRAH_ZKUSENY;
+const dobr = id => db.dobrovolnici.find(v => v.id === id);
+const stud = id => db.studenti.find(s => s.id === id);
+const minuty = t => { const [h,m] = t.split(':').map(Number); return h*60+m; };
+
+function notifikuj(komu, text) {
+  db.notifikace.unshift({ cas: new Date().toLocaleTimeString('cs-CZ'), komu, text });
+}
+
+/* ---------- DMN „Určit obsazení PickUpu“ (Hit Policy UNIQUE) ---------- */
+function urcitObsazeni(cas, pocetStudentu) {
+  const m = minuty(cas);
+  const nocni = m >= 22*60 || m < 6*60;          // noční 22:00–5:59
+  const pravidla = [
+    { kdy: () => nocni,                          vystup: { dobrovolniku:2, zkusenyPovinny:true,  pravidlo:1 } },
+    { kdy: () => !nocni && pocetStudentu <= 4,   vystup: { dobrovolniku:1, zkusenyPovinny:false, pravidlo:2 } },
+    { kdy: () => !nocni && pocetStudentu > 4,    vystup: { dobrovolniku:2, zkusenyPovinny:false, pravidlo:3 } },
+  ];
+  const shoda = pravidla.filter(p => p.kdy());
+  if (shoda.length !== 1) throw new Error('DMN UNIQUE porušeno: ' + shoda.length + ' pravidel');
+  return shoda[0].vystup;
+}
+
+/* ---------- Generování plánu ---------- */
+function oknoPro(v, p) {
+  return db.dostupnost.find(o => o.dobrovolnikId === v.id && o.datum === p.datum &&
+    minuty(o.od) <= minuty(p.cas) && minuty(p.cas) <= minuty(o.do));
+}
+function obsazenoVOkne(okno, kromePickupu) {
+  return db.pickupy.filter(p => p.id !== kromePickupu && p.dobrovolnici.includes(okno.dobrovolnikId) &&
+    !['zrusen','nezajisten'].includes(p.stav) && p.datum === okno.datum &&
+    minuty(okno.od) <= minuty(p.cas) && minuty(p.cas) <= minuty(okno.do))
+    .reduce((s,p) => s + p.studenti.length, 0);
+}
+function muzeJet(v, p) {
+  const o = oknoPro(v, p); if (!o) return false;
+  if (obsazenoVOkne(o, p.id) + p.studenti.length > o.max) return false;
+  const kolize = db.pickupy.some(q => q.id !== p.id && q.dobrovolnici.includes(v.id) && q.datum === p.datum && q.cas === p.cas && !['zrusen','nezajisten'].includes(q.stav));
+  return !kolize;
+}
+function kontrolaPravidel(p) {
+  const chyby = [];
+  const lide = p.dobrovolnici.map(dobr);
+  if (lide.length < p.potreba) chyby.push(`potřeba ${p.potreba} dobrovolníků, přiřazeno ${lide.length}`);
+  if (p.zkusenyPovinny && !lide.some(zkuseny)) chyby.push('podle DMN musí jet zkušený člen');
+  if (lide.some(v => !zkuseny(v)) && !lide.some(zkuseny)) chyby.push('nováček nesmí jet bez zkušeného');
+  for (const v of lide) {
+    const o = oknoPro(v, p);
+    if (!o) chyby.push(`${v.jmeno} není v tu dobu dostupný/á`);
+    else if (obsazenoVOkne(o, p.id) + p.studenti.length > o.max) chyby.push(`${v.jmeno}: překročená kapacita`);
+  }
+  return chyby;
+}
+function vygenerujPlan() {
+  // sloučení studentů se stejným datem, časem a místem do jednoho PickUpu
+  db.pickupy = [];
+  const skupiny = {};
+  for (const s of db.studenti.filter(s => s.stav === 'aktivni')) {
+    const k = `${s.datum}|${s.cas}|${s.misto}`;
+    (skupiny[k] = skupiny[k] || []).push(s.id);
+  }
+  const keys = Object.keys(skupiny).sort();
+  for (const k of keys) {
+    const [datum, cas, misto] = k.split('|');
+    const o = urcitObsazeni(cas, skupiny[k].length);
+    db.pickupy.push({ id:nid(), datum, cas, misto, studenti:skupiny[k], dobrovolnici:[], potvrzeni:{},
+      potreba:o.dobrovolniku, zkusenyPovinny:o.zkusenyPovinny, pravidlo:o.pravidlo, stav:'navrh' });
+  }
+  // přiřazení: větší skupiny a noční první; preferuje už nasazené (minimalizace počtu členů)
+  const poradi = [...db.pickupy].sort((a,b) => (b.potreba - a.potreba) || (b.studenti.length - a.studenti.length));
+  for (const p of poradi) {
+    const kandidati = () => db.dobrovolnici.filter(v => !p.dobrovolnici.includes(v.id) && muzeJet(v, p))
+      .sort((a,b) => (nasazen(b) - nasazen(a)) || (zkuseny(b) - zkuseny(a)));
+    const potrebaZkuseneho = () => !p.dobrovolnici.map(dobr).some(zkuseny);
+    while (p.dobrovolnici.length < p.potreba) {
+      let k = kandidati();
+      if (potrebaZkuseneho() && (p.zkusenyPovinny || p.dobrovolnici.length === p.potreba - 1)) {
+        // poslední volné místo (nebo DMN) musí obsadit zkušený, jinak by nováček jel sám
+        const zk = k.filter(zkuseny);
+        if (zk.length) k = zk; else if (p.zkusenyPovinny || p.dobrovolnici.length === 0) { k = []; }
+      }
+      if (!k.length) break;
+      p.dobrovolnici.push(k[0].id);
+    }
+    if (kontrolaPravidel(p).length) { p.dobrovolnici = []; p.stav = 'nepriazen'; }
+  }
+  db.uzaverka = true; db.planStav = 'vygenerovane'; db.vygenerovano = new Date().toISOString();
+  notifikuj('koordinátor', 'Návrh plánu PickUpů je vygenerovaný a čeká na schválení.');
+}
+function nasazen(v) { return db.pickupy.some(p => p.dobrovolnici.includes(v.id)) ? 1 : 0; }
+
+/* ---------- Pohledy ---------- */
+let role = 'koordinator';
+let zprava = null;
+let vybranyDobr = 3;
+function setRole(r) { role = r; zprava = null; render(); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => setRole(b.dataset.role));
+document.getElementById('reset').onclick = () => { db = seed(); save(); zprava = {t:'ok', m:'Testovací data obnovena.'}; render(); };
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function msgHtml() { return zprava ? `<div class="msg ${zprava.t}">${esc(zprava.m)}</div>` : ''; }
+const stavText = { navrh:'návrh', nepriazen:'nepřiřazen', schvaleny:'schválen', potvrzeny:'potvrzen dobrovolníky',
+  dokonceny:'dokončen', nezajisten:'nezajištěn', zrusen:'zrušen', nedorazil:'student nedorazil' };
+
+function render() {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.role === role));
+  const v = document.getElementById('view');
+  v.innerHTML = role === 'student' ? viewStudent() : role === 'dobrovolnik' ? viewDobrovolnik() : viewKoordinator();
+  bind();
+  document.getElementById('log').innerHTML = db.notifikace.map(n =>
+    `<div><span class="muted">${n.cas}</span> → <b>${esc(n.komu)}</b><br>${esc(n.text)}</div>`).join('') || '<p class="muted">Zatím nic.</p>';
+  save();
+}
+
+/* Student (anglicky – NFR-03) */
+function viewStudent() {
+  const moje = db.studenti.filter(s => s.stav === 'aktivni');
+  return `<h2>Arrival registration</h2>${msgHtml()}
+  <form id="reg">
+    <div class="row"><div><label>Full name *</label><input name="jmeno"></div><div><label>E-mail *</label><input name="email" type="email"></div></div>
+    <div class="row"><div><label>Arrival date *</label><input name="datum" type="date" value="2027-02-10"></div><div><label>Arrival time *</label><input name="cas" type="time"></div></div>
+    <div class="row"><div><label>Arrival place *</label><select name="misto"><option value="">–</option><option>Hlavní nádraží</option><option>Autobusové nádraží</option></select></div>
+    <div><label>Accommodation *</label><input name="ubytovani"></div></div>
+    <button class="btn" type="submit">Send registration</button>
+  </form>
+  <h3>Change or cancel my arrival</h3>
+  <p class="muted">V ostré verzi student přijde přes odkaz z e-mailu; v prototypu ho vybereš ze seznamu.</p>
+  <div class="row"><div><select id="kdo">${moje.map(s => `<option value="${s.id}">${esc(s.jmeno)} – ${s.datum} ${s.cas}</option>`).join('')}</select></div>
+  <div><input id="novyCas" type="time"></div></div>
+  <button class="btn small" id="zmenit">Change time</button><button class="btn small sec" id="zrusit">Cancel arrival</button>`;
+}
+
+function viewDobrovolnik() {
+  const v = dobr(vybranyDobr);
+  const okna = db.dostupnost.filter(o => o.dobrovolnikId === v.id);
+  const moje = db.pickupy.filter(p => p.dobrovolnici.includes(v.id) && db.planStav === 'schvalene');
+  return `<h2>Dobrovolník</h2>${msgHtml()}
+  <label>Přihlášen jako (simulace přihlášení)</label>
+  <select id="dobrVyber">${db.dobrovolnici.map(d => `<option value="${d.id}" ${d.id===v.id?'selected':''}>${esc(d.jmeno)} (${zkuseny(d)?'zkušený':'nováček'}, ${d.pocet} PickUpů)</option>`).join('')}</select>
+  <h3>Moje dostupnost</h3>
+  <table><tr><th>Datum</th><th>Od</th><th>Do</th><th>Max. studentů</th></tr>
+  ${okna.map(o => `<tr><td>${o.datum}</td><td>${o.od}</td><td>${o.do}</td><td>${o.max}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Žádná okna</td></tr>'}</table>
+  ${db.uzaverka ? '<div class="msg warn">Uzávěrka proběhla, dostupnost už nejde měnit.</div>' : `
+  <form id="dost"><div class="row"><div><label>Datum</label><input name="datum" type="date" value="2027-02-10"></div>
+  <div><label>Od</label><input name="od" type="time"></div><div><label>Do</label><input name="do" type="time"></div>
+  <div><label>Max. studentů</label><input name="max" type="number" min="1" value="2"></div></div>
+  <button class="btn" type="submit">Přidat dostupnost</button></form>`}
+  <h3>Moje PickUpy</h3>
+  ${moje.length ? `<table><tr><th>Kdy a kde</th><th>Studenti</th><th>Stav</th><th></th></tr>
+  ${moje.map(p => `<tr><td>${p.datum} ${p.cas}<br>${esc(p.misto)}</td>
+    <td>${p.studenti.map(id => esc(stud(id).jmeno)).join('<br>')}<br><span class="muted">s: ${p.dobrovolnici.filter(x=>x!==v.id).map(x=>esc(dobr(x).jmeno)).join(', ') || 'sám/sama'}</span></td>
+    <td><span class="tag">${stavText[p.stav]}</span>${p.potvrzeni[v.id]?'<br><span class="tag ok">potvrdil/a jsem</span>':''}</td>
+    <td>${['schvaleny','potvrzeny'].includes(p.stav) && !p.potvrzeni[v.id] ? `<button class="btn small" data-potvrdit="${p.id}">Potvrdit</button><button class="btn small sec" data-nemuzu="${p.id}">Nemůžu</button>` : ''}
+        ${p.stav === 'potvrzeny' ? `<button class="btn small" data-dokonceno="${p.id}">Dokončeno</button><button class="btn small sec" data-nedorazil="${p.id}">Student nedorazil</button>` : ''}</td></tr>`).join('')}</table>`
+  : '<p class="muted">Zatím žádný schválený PickUp.</p>'}`;
+}
+
+function viewKoordinator() {
+  const nepr = db.pickupy.filter(p => p.stav === 'nepriazen').length;
+  const schvalit = db.planStav === 'vygenerovane';
+  const nasazeno = new Set(db.pickupy.flatMap(p => p.dobrovolnici)).size;
+  return `<h2>Koordinátor – plán PickUpů</h2>${msgHtml()}
+  <p>Stav plánu: <b>${{otevrene:'plánovací okno otevřené', vygenerovane:'návrh čeká na schválení', schvalene:'schválený'}[db.planStav]}</b>
+  · registrací: ${db.studenti.filter(s=>s.stav==='aktivni').length} · nasazených dobrovolníků: ${nasazeno} z ${db.dobrovolnici.length}</p>
+  <button class="btn" id="generovat" ${db.planStav==='schvalene'?'disabled':''}>Uzávěrka a vygenerování plánu</button>
+  <button class="btn" id="schvalit" ${!schvalit || nepr ? 'disabled' : ''} title="${nepr?'Nejdřív vyřeš nepřiřazené studenty':''}">Schválit plán</button>
+  ${nepr ? `<div class="msg err">${nepr} PickUp(ů) se nepodařilo přiřadit. Přiřaď je ručně, nebo je označ jako nezajištěné.</div>` : ''}
+  ${db.pickupy.length ? `<h3>Návrh plánu</h3><table><tr><th>Kdy a kde</th><th>Studenti</th><th>DMN</th><th>Dobrovolníci</th><th>Stav</th></tr>
+  ${db.pickupy.map(p => {
+    const chyby = p.stav === 'nepriazen' || p.stav === 'navrh' ? kontrolaPravidel(p) : [];
+    return `<tr><td>${p.datum} ${p.cas}<br>${esc(p.misto)}</td>
+    <td>${p.studenti.map(id => esc(stud(id).jmeno)).join('<br>')}</td>
+    <td>pravidlo ${p.pravidlo}<br>${p.potreba} dobr.${p.zkusenyPovinny?', zkušený':''}</td>
+    <td>${p.dobrovolnici.map(id => `${esc(dobr(id).jmeno)} <span class="muted">(${zkuseny(dobr(id))?'zk.':'nov.'})</span>`).join('<br>') || '–'}
+      ${['navrh','nepriazen'].includes(p.stav) && db.planStav==='vygenerovane' ? `<br><select data-pridat="${p.id}"><option value="">+ přidat / vyměnit…</option>
+        ${db.dobrovolnici.map(v => `<option value="${v.id}">${esc(v.jmeno)}${muzeJet(v,p)?'':' (není dostupný/kapacita)'}</option>`).join('')}</select>
+        ${p.dobrovolnici.length?`<button class="btn small sec" data-vycistit="${p.id}">Odebrat všechny</button>`:''}
+        ${p.stav==='nepriazen'?`<button class="btn small sec" data-nezajisten="${p.id}">Nezajištěn</button>`:''}` : ''}
+      ${chyby.length && p.dobrovolnici.length ? `<div class="msg warn">${chyby.map(esc).join('; ')}</div>` : ''}</td>
+    <td><span class="tag ${p.stav==='nepriazen'?'nepr':''}">${stavText[p.stav]}</span></td></tr>`;}).join('')}</table>` : '<p class="muted">Plán zatím není vygenerovaný.</p>'}
+  <h3>Dobrovolníci</h3><table><tr><th>Jméno</th><th>Dokončené PickUpy</th><th>Úroveň</th></tr>
+  ${db.dobrovolnici.map(v => `<tr><td>${esc(v.jmeno)}</td><td>${v.pocet}</td><td>${zkuseny(v)?'zkušený':'nováček'}</td></tr>`).join('')}</table>`;
+}
+
+/* ---------- Akce ---------- */
+function bind() {
+  const q = s => document.querySelector(s);
+  const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.addEventListener(el.tagName==='SELECT'?'change':'click', fn));
+
+  // FR-01, FR-02
+  q('#reg') && (q('#reg').onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const chybi = ['jmeno','email','datum','cas','misto','ubytovani'].filter(k => !f[k].trim());
+    if (chybi.length) { zprava = {t:'err', m:'Please fill in all required fields (*).'}; return render(); }
+    if (db.uzaverka) { zprava = {t:'warn', m:'Registration saved, but planning is already closed – the coordinator will assign you manually.'}; }
+    const s = { id:nid(), ...f, stav:'aktivni' };
+    db.studenti.push(s);
+    if (db.uzaverka) { const o = urcitObsazeni(s.cas, 1); db.pickupy.push({ id:nid(), datum:s.datum, cas:s.cas, misto:s.misto, studenti:[s.id], dobrovolnici:[], potvrzeni:{}, potreba:o.dobrovolniku, zkusenyPovinny:o.zkusenyPovinny, pravidlo:o.pravidlo, stav:'nepriazen' }); if (db.planStav==='schvalene') db.planStav='vygenerovane'; }
+    notifikuj(s.email, `Your arrival registration (${s.datum} ${s.cas}, ${s.misto}) was received. You can change it via the link in this e-mail.`);
+    if (!zprava) zprava = {t:'ok', m:'Thank you! Your registration was saved and a confirmation e-mail was sent.'};
+    render();
+  });
+  // FR-10 změna / zrušení
+  q('#zmenit') && (q('#zmenit').onclick = () => {
+    const s = stud(+q('#kdo').value), cas = q('#novyCas').value;
+    if (!s || !cas) { zprava = {t:'err', m:'Choose a registration and a new time.'}; return render(); }
+    s.cas = cas;
+    const p = db.pickupy.find(p => p.studenti.includes(s.id) && !['zrusen','nezajisten'].includes(p.stav));
+    notifikuj(s.email, `Your arrival time was changed to ${cas}.`);
+    if (p) {
+      if (p.studenti.length === 1) {
+        p.cas = cas;
+        const o = urcitObsazeni(cas, 1); p.potreba = o.dobrovolniku; p.zkusenyPovinny = o.zkusenyPovinny; p.pravidlo = o.pravidlo;
+        p.dobrovolnici.forEach(id => notifikuj(dobr(id).jmeno, `Změna: ${s.jmeno} teď přijíždí v ${cas} (${p.misto}).`));
+        const ch = kontrolaPravidel(p);
+        if (ch.length) {
+          // oprava po testu: PickUp se vrátí koordinátorovi k přeřazení
+          p.dobrovolnici.forEach(id => notifikuj(dobr(id).jmeno, `PickUp ${p.datum} ${p.cas} vám byl odebrán, koordinátor ho přeřadí.`));
+          p.dobrovolnici = []; p.potvrzeni = {}; p.stav = 'nepriazen';
+          if (db.planStav === 'schvalene') db.planStav = 'vygenerovane';
+          notifikuj('koordinátor', `Po změně času u ${s.jmeno} neplatí plán (${ch.join('; ')}). PickUp je znovu nepřiřazený.`);
+        }
+      } else {
+        p.studenti = p.studenti.filter(x => x !== s.id);
+        p.dobrovolnici.forEach(id => notifikuj(dobr(id).jmeno, `${s.jmeno} už nepřijíždí s vaší skupinou (nový čas ${cas}).`));
+        const o = urcitObsazeni(cas, 1);
+        db.pickupy.push({ id:nid(), datum:s.datum, cas, misto:s.misto, studenti:[s.id], dobrovolnici:[], potvrzeni:{}, potreba:o.dobrovolniku, zkusenyPovinny:o.zkusenyPovinny, pravidlo:o.pravidlo, stav:'nepriazen' });
+        if (db.planStav==='schvalene') db.planStav='vygenerovane';
+        notifikuj('koordinátor', `${s.jmeno} změnil/a čas na ${cas}, je potřeba nový PickUp přiřadit.`);
+      }
+    }
+    zprava = {t:'ok', m:'Arrival time changed.'}; render();
+  });
+  q('#zrusit') && (q('#zrusit').onclick = () => {
+    const s = stud(+q('#kdo').value); if (!s) return;
+    s.stav = 'zrusena';
+    const p = db.pickupy.find(p => p.studenti.includes(s.id));
+    if (p) {
+      p.studenti = p.studenti.filter(x => x !== s.id);
+      p.dobrovolnici.forEach(id => notifikuj(dobr(id).jmeno, `${s.jmeno} zrušil/a příjezd.${p.studenti.length?'':' PickUp je zrušen, jste uvolněni.'}`));
+      if (!p.studenti.length) p.stav = 'zrusen';
+    }
+    notifikuj(s.email, 'Your arrival was cancelled.');
+    zprava = {t:'ok', m:'Arrival cancelled.'}; render();
+  });
+
+  // dobrovolník
+  q('#dobrVyber') && (q('#dobrVyber').onchange = e => { vybranyDobr = +e.target.value; zprava = null; render(); });
+  q('#dost') && (q('#dost').onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (!f.od || !f.do || minuty(f.od) >= minuty(f.do)) { zprava = {t:'err', m:'Zadej platný čas od–do.'}; return render(); }
+    db.dostupnost.push({ id:nid(), dobrovolnikId:vybranyDobr, datum:f.datum, od:f.od, do:f.do, max:+f.max || 1 });
+    zprava = {t:'ok', m:'Dostupnost uložena.'}; render();
+  });
+  on('[data-potvrdit]', e => {
+    const p = db.pickupy.find(p => p.id === +e.target.dataset.potvrdit);
+    p.potvrzeni[vybranyDobr] = true;
+    if (p.dobrovolnici.every(id => p.potvrzeni[id])) p.stav = 'potvrzeny';
+    zprava = {t:'ok', m:'Převzetí PickUpu potvrzeno.'}; render();
+  });
+  on('[data-nemuzu]', e => {
+    const p = db.pickupy.find(p => p.id === +e.target.dataset.nemuzu);
+    p.dobrovolnici = p.dobrovolnici.filter(id => id !== vybranyDobr); p.stav = 'nepriazen'; db.planStav = 'vygenerovane';
+    notifikuj('koordinátor', `${dobr(vybranyDobr).jmeno} nemůže na PickUp ${p.datum} ${p.cas}. PickUp je znovu nepřiřazený.`);
+    zprava = {t:'ok', m:'PickUp vrácen koordinátorovi.'}; render();
+  });
+  on('[data-dokonceno]', e => {
+    const p = db.pickupy.find(p => p.id === +e.target.dataset.dokonceno);
+    p.stav = 'dokonceny';
+    p.dobrovolnici.forEach(id => { const v = dobr(id); const bylNovacek = !zkuseny(v); v.pocet++;
+      if (bylNovacek && zkuseny(v)) notifikuj(v.jmeno, `Gratulujeme, máte ${v.pocet} PickUpy a jste teď zkušený člen.`); });
+    zprava = {t:'ok', m:'PickUp dokončen, zkušenost započítána.'}; render();
+  });
+  on('[data-nedorazil]', e => {
+    const p = db.pickupy.find(p => p.id === +e.target.dataset.nedorazil);
+    p.stav = 'nedorazil'; notifikuj('koordinátor', `PickUp ${p.datum} ${p.cas}: student nedorazil.`);
+    zprava = {t:'warn', m:'Zaznamenáno, koordinátor byl upozorněn.'}; render();
+  });
+
+  // koordinátor
+  q('#generovat') && (q('#generovat').onclick = () => { vygenerujPlan(); zprava = {t:'ok', m:'Plán vygenerován.'}; render(); });
+  q('#schvalit') && (q('#schvalit').onclick = () => {
+    db.planStav = 'schvalene';
+    for (const p of db.pickupy.filter(p => p.stav === 'navrh')) {
+      p.stav = 'schvaleny';
+      const kontakt = p.dobrovolnici.map(id => dobr(id).jmeno).join(', ');
+      p.studenti.forEach(id => notifikuj(stud(id).email, `Your PickUp is confirmed: ${p.datum} ${p.cas}, ${p.misto}. Volunteer(s): ${kontakt}.`));
+      p.dobrovolnici.forEach(id => notifikuj(dobr(id).jmeno, `Nový PickUp ${p.datum} ${p.cas}, ${p.misto}: ${p.studenti.map(s => stud(s).jmeno).join(', ')}. Potvrď převzetí v aplikaci.`));
+    }
+    zprava = {t:'ok', m:'Plán schválen, notifikace odeslány.'}; render();
+  });
+  on('[data-pridat]', e => {
+    const p = db.pickupy.find(p => p.id === +e.target.dataset.pridat), id = +e.target.value; if (!id) return;
+    if (!p.dobrovolnici.includes(id)) p.dobrovolnici.push(id);
+    if (p.dobrovolnici.length > p.potreba) p.dobrovolnici.shift();
+    const ch = kontrolaPravidel(p);
+    p.stav = p.dobrovolnici.length >= p.potreba ? 'navrh' : 'nepriazen';
+    zprava = ch.length ? {t:'warn', m:'Varování: ' + ch.join('; ') + '. Úpravu můžeš ponechat, nebo ji vrátit.'} : {t:'ok', m:'Dobrovolník přiřazen.'};
+    render();
+  });
+  on('[data-vycistit]', e => { const p = db.pickupy.find(p => p.id === +e.target.dataset.vycistit); p.dobrovolnici = []; p.stav = 'nepriazen'; zprava = null; render(); });
+  on('[data-nezajisten]', e => {
+    const p = db.pickupy.find(p => p.id === +e.target.dataset.nezajisten);
+    p.stav = 'nezajisten'; p.dobrovolnici = [];
+    p.studenti.forEach(id => notifikuj(stud(id).email, `Unfortunately we could not arrange a PickUp for ${p.datum} ${p.cas}. Here is how to get to your accommodation: ...`));
+    zprava = {t:'ok', m:'PickUp označen jako nezajištěný, student informován.'}; render();
+  });
+}
+
+load(); render();
+</script>
+</body>
+</html>
